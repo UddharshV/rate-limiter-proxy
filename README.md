@@ -2,7 +2,7 @@
 
 A Spring Boot-based reverse proxy that enforces per-client rate limits using a sliding window algorithm backed by Redis, and exposes real-time metrics to Prometheus and Grafana.
 
-This repository currently contains **Phase 1 – Reverse Proxy**. Later phases will incrementally add rate limiting logic, Redis integration, observability, and hardening.
+This repository currently contains **Phase 2 – In-Memory Rate Limiter (in progress)**. The reverse proxy core is complete; rate limiting is now being wired in incrementally before moving to Redis-backed distributed limiting.
 
 ---
 
@@ -45,24 +45,30 @@ src/
 │   │   └── com/uddharsh/ratelimiterproxy/
 │   │       ├── RateLimiterProxyApplication.java
 │   │       ├── config/
-│   │       │   └── AppConfig.java              // RestClient bean wired to upstream.base-url
+│   │       │   └── AppConfig.java                    // RestClient bean wired to upstream.base-url
+│   │       ├── ratelimiter/
+│   │       │   ├── RateLimiter.java                  // interface: isAllowed(clientId)
+│   │       │   └── InMemoryRateLimiter.java           // sliding window implementation
 │   │       ├── upstream/
-│   │       │   ├── UpstreamController.java      // GET /api/users, GET /api/orders
-│   │       │   ├── UpstreamDataService.java     // static in-memory data for demo endpoints
+│   │       │   ├── UpstreamController.java            // GET /api/users, GET /api/orders
+│   │       │   ├── UpstreamDataService.java           // static in-memory data for demo endpoints
 │   │       │   └── models/
 │   │       │       ├── User.java
 │   │       │       └── Order.java
 │   │       └── proxy/
-│   │           ├── ProxyController.java         // /proxy/** entrypoint; delegates to ProxyService
-│   │           └── ProxyService.java            // strips /proxy prefix, forwards via RestClient
+│   │           ├── ProxyController.java               // /proxy/** entrypoint; delegates to ProxyService
+│   │           └── ProxyService.java                  // strips /proxy prefix, forwards via RestClient
 │   └── resources/
-│       └── application.properties              // upstream.base-url=http://localhost:8080
+│       ├── application.properties                     // upstream.base-url, rate limiter config
+│       └── application-upstream.properties            // server.port=9000 for upstream profile
 └── test/
     └── java/
         └── com/uddharsh/ratelimiterproxy/
-            ├── RateLimiterProxyApplicationTests.java   // context loads
+            ├── RateLimiterProxyApplicationTests.java
+            ├── ratelimiter/
+            │   └── InMemoryRateLimiterTest.java       // 5 unit tests for sliding window logic
             └── proxy/
-                └── ProxyServiceTest.java               // unit tests for ProxyService
+                └── ProxyServiceTest.java              // 3 unit tests for request forwarding
 ```
 
 ---
@@ -86,7 +92,7 @@ GET http://localhost:8080/actuator/health
 
 ---
 
-## Phase 1 – Reverse Proxy (current state)
+## Phase 1 – Reverse Proxy
 
 Phase 1 adds a basic HTTP reverse proxy in front of a demo upstream controller.
 
@@ -102,19 +108,13 @@ Phase 1 adds a basic HTTP reverse proxy in front of a demo upstream controller.
 
 The forwarding logic in `ProxyService`:
 1. Reads the HTTP method and request URI from the incoming `HttpServletRequest`
-2. Strips the `/proxy` prefix (e.g. `/proxy/api/users` → `/api/users`)
+2. Strips the `/proxy` prefix (e.g. `/proxy/api/users` -> `/api/users`)
 3. Calls the upstream via `RestClient.method(HttpMethod).uri(upstreamPath).retrieve().toEntity(String.class)`
 4. Returns the upstream `ResponseEntity` (status + body) directly to the client
 
 ### Running Phase 1
 
-The upstream base URL is already configured to point to a different port on the local system:
-
-```properties
-upstream.base-url=http://localhost:9000
-```
-
-Start the app and try the proxy:
+The proxy and upstream run as two separate instances using Spring profiles:
 
 ```bash
 # Terminal 1 - proxy on 8080
@@ -126,6 +126,7 @@ Start the app and try the proxy:
 # Terminal 3 - test
 curl http://localhost:8080/proxy/api/users
 # -> [{"id":"1","name":"Alice"},{"id":"2","name":"Bob"}]
+
 curl http://localhost:8080/proxy/api/orders
 # -> [{"id":"1","description":"First Test Order","status":"In Stock"},{"id":"2","description":"Second Test Order","status":"Sold Out"}]
 ```
@@ -147,11 +148,40 @@ GET -> /api/orders
 | `forwardRequest_usesDynamicHttpMethod` | A `POST` request is forwarded as `POST`, not hardcoded to `GET`; a 201 upstream response is passed through |
 | `forwardRequest_relaysNon200StatusFromUpstream` | A 404 from the upstream is relayed to the client unchanged |
 
-Run the tests:
+---
 
-```bash
-./mvnw test
+## Phase 2 – In-Memory Rate Limiter (in progress)
+
+Phase 2 introduces per-client rate limiting using a sliding window algorithm backed by an in-memory data structure. This runs within a single proxy instance — distributed limiting across multiple instances is addressed in Phase 3 with Redis.
+
+### How the sliding window works
+
+For each client, a `Deque<Instant>` stores the timestamps of recent requests. On every incoming request:
+
+1. All timestamps older than `now - windowSizeSeconds` are removed from the front of the deque
+2. If the remaining count is at or over `maxRequests`, the request is rejected with 429
+3. Otherwise, the current timestamp is added and the request is allowed
+
+This avoids the boundary exploit of fixed-window limiting — at any point in time, the window looks back exactly N seconds from now.
+
+### Configuration
+
+```properties
+ratelimiter.inmemory.max-requests=10
+ratelimiter.inmemory.window-size-seconds=60
 ```
+
+### Testing
+
+`InMemoryRateLimiterTest` covers five behaviours with no Spring context required:
+
+| Test | What it verifies |
+|---|---|
+| `newClientFirstRequestShouldBeAllowed` | Empty deque is handled correctly; first request is always allowed |
+| `clientUnderLimitShouldBeAllowed` | 3 of 5 requests in window — next request is allowed |
+| `clientAtLimitShouldBeBlocked` | 5 of 5 requests in window — next request is blocked |
+| `clientWithOldRequestsExpiredShouldBeAllowedAgain` | Expired timestamps are cleaned up; client can make new requests |
+| `clientWithMultipleRapidRequestsShouldRespectLimit` | 5 rapid requests allowed, 6th is blocked |
 
 ---
 
@@ -159,9 +189,9 @@ Run the tests:
 
 All work happens in feature branches and merges to `main` via pull request:
 
-- `feature/phase-0-setup`
-- `feature/phase-1-reverse-proxy`
-- `feature/phase-2-inmemory-limiter`
+- `feature/phase-0-setup` ✅
+- `feature/phase-1-reverse-proxy` ✅
+- `feature/phase-2-inmemory-ratelimiter` ⏳
 - `feature/phase-3-redis-limiter`
 - `feature/phase-4-observability`
 - `feature/phase-5-hardening`
@@ -173,7 +203,17 @@ All work happens in feature branches and merges to `main` via pull request:
 ## Roadmap
 
 1. **Phase 1 – Reverse Proxy** ✅ Forward HTTP requests to an upstream service
-2. **Phase 2 – In-Memory Rate Limiter** – Per-client sliding window rate limiting, single instance
+2. **Phase 2 – In-Memory Rate Limiter** ⏳ Sliding window algorithm implemented, filter wiring in progress
 3. **Phase 3 – Redis Rate Limiter** – Distributed rate limiting with atomic Redis operations
 4. **Phase 4 – Observability** – Prometheus metrics and Grafana dashboards
 5. **Phase 5 – Hardening** – Exception handling, security, CI, and final documentation
+
+---
+
+## How to Run Tests
+
+```bash
+./mvnw test
+```
+
+All 9 tests should pass across `InMemoryRateLimiterTest` and `ProxyServiceTest`.
