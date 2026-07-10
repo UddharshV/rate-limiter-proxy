@@ -2,7 +2,7 @@
 
 A Spring Boot-based reverse proxy that enforces per-client rate limits using a sliding window algorithm backed by Redis, and exposes real-time metrics to Prometheus and Grafana.
 
-This repository currently contains **Phase 2 – In-Memory Rate Limiter (in progress)**. The reverse proxy core is complete; rate limiting is now being wired in incrementally before moving to Redis-backed distributed limiting.
+This repository currently contains **Phase 2 – In-Memory Rate Limiter**. The reverse proxy core and in-memory rate limiting are complete; Phase 3 will move rate limit state into Redis for correctness across multiple proxy instances.
 
 ---
 
@@ -49,6 +49,8 @@ src/
 │   │       ├── ratelimiter/
 │   │       │   ├── RateLimiter.java                  // interface: isAllowed(clientId)
 │   │       │   └── InMemoryRateLimiter.java           // sliding window implementation
+│   │       ├── filter/
+│   │       │   └── RateLimitingFilter.java            // intercepts requests, enforces rate limit, excluded on upstream profile
 │   │       ├── upstream/
 │   │       │   ├── UpstreamController.java            // GET /api/users, GET /api/orders
 │   │       │   ├── UpstreamDataService.java           // static in-memory data for demo endpoints
@@ -57,7 +59,7 @@ src/
 │   │       │       └── Order.java
 │   │       └── proxy/
 │   │           ├── ProxyController.java               // /proxy/** entrypoint; delegates to ProxyService
-│   │           └── ProxyService.java                  // strips /proxy prefix, forwards via RestClient
+│   │           └── ProxyService.java                  // strips /proxy prefix, forwards headers + body via RestClient
 │   └── resources/
 │       ├── application.properties                     // upstream.base-url, rate limiter config
 │       └── application-upstream.properties            // server.port=9000 for upstream profile
@@ -67,6 +69,8 @@ src/
             ├── RateLimiterProxyApplicationTests.java
             ├── ratelimiter/
             │   └── InMemoryRateLimiterTest.java       // 5 unit tests for sliding window logic
+            ├── filter/
+            │   └── RateLimitingFilterTest.java        // 3 unit tests for filter behavior
             └── proxy/
                 └── ProxyServiceTest.java              // 3 unit tests for request forwarding
 ```
@@ -109,10 +113,11 @@ Phase 1 adds a basic HTTP reverse proxy in front of a demo upstream controller.
 The forwarding logic in `ProxyService`:
 1. Reads the HTTP method and request URI from the incoming `HttpServletRequest`
 2. Strips the `/proxy` prefix (e.g. `/proxy/api/users` -> `/api/users`)
-3. Calls the upstream via `RestClient.method(HttpMethod).uri(upstreamPath).retrieve().toEntity(String.class)`
-4. Returns the upstream `ResponseEntity` (status + body) directly to the client
+3. Copies all headers from the incoming request onto the outgoing upstream request
+4. Calls the upstream via `RestClient.method(HttpMethod).uri(upstreamPath).headers(...).retrieve().toEntity(String.class)`
+5. Returns the upstream `ResponseEntity` (status + body) directly to the client
 
-### Running Phase 1
+### Running Phase 1 + Phase 2 together
 
 The proxy and upstream run as two separate instances using Spring profiles:
 
@@ -123,12 +128,15 @@ The proxy and upstream run as two separate instances using Spring profiles:
 # Terminal 2 - upstream on 9000
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=upstream
 
-# Terminal 3 - test
-curl http://localhost:8080/proxy/api/users
-# -> [{"id":"1","name":"Alice"},{"id":"2","name":"Bob"}]
+# Terminal 3 - test (client ID header is now required)
+curl -i -H "X-Client-Id: client-01" http://localhost:8080/proxy/api/users
+# -> 200 [{"id":"1","name":"Alice"},{"id":"2","name":"Bob"}]
 
-curl http://localhost:8080/proxy/api/orders
-# -> [{"id":"1","description":"First Test Order","status":"In Stock"},{"id":"2","description":"Second Test Order","status":"Sold Out"}]
+curl -i -H "X-Client-Id: client-01" http://localhost:8080/proxy/api/orders
+# -> 200 [{"id":"1","description":"First Test Order","status":"In Stock"},{"id":"2","description":"Second Test Order","status":"Sold Out"}]
+
+curl -i http://localhost:8080/proxy/api/users
+# -> 400 Bad Request (missing X-Client-Id)
 ```
 
 Each forwarded call is logged as:
@@ -150,7 +158,7 @@ GET -> /api/orders
 
 ---
 
-## Phase 2 – In-Memory Rate Limiter (in progress)
+## Phase 2 – In-Memory Rate Limiter
 
 Phase 2 introduces per-client rate limiting using a sliding window algorithm backed by an in-memory data structure. This runs within a single proxy instance — distributed limiting across multiple instances is addressed in Phase 3 with Redis.
 
@@ -162,7 +170,25 @@ For each client, a `Deque<Instant>` stores the timestamps of recent requests. On
 2. If the remaining count is at or over `maxRequests`, the request is rejected with 429
 3. Otherwise, the current timestamp is added and the request is allowed
 
-This avoids the boundary exploit of fixed-window limiting — at any point in time, the window looks back exactly N seconds from now.
+This avoids the boundary exploit of fixed-window limiting — at any point in time, the window looks back exactly N seconds from now. `isAllowed()` is `synchronized` since the underlying map is shared across all request threads.
+
+### RateLimitingFilter
+
+`RateLimitingFilter` is a `jakarta.servlet.Filter` — not a Spring `HandlerInterceptor` — because rate limiting only needs the raw request (client ID header) and doesn't need to know which controller will handle it. It runs before the request reaches `ProxyController`:
+
+1. Extracts `X-Client-Id` from the request header
+2. Missing header → `400 Bad Request`, request never proceeds
+3. Present header → asks `RateLimiter.isAllowed(clientId)`
+4. Allowed → `chain.doFilter()` continues to the controller
+5. Blocked → `429 Too Many Requests`, request never proceeds
+
+The filter depends on the `RateLimiter` **interface**, not `InMemoryRateLimiter` directly — this is what lets Phase 3 swap in a Redis-backed implementation without touching the filter.
+
+`RateLimitingFilter` is annotated `@Profile("!upstream")` so it is only active on the client-facing proxy instance, not on the internal upstream service. Rate limiting is an edge concern.
+
+### A bug we found and fixed along the way
+
+Testing the filter end-to-end surfaced a real issue: `ProxyService` was not forwarding the `X-Client-Id` header (or any header) to the upstream. Since the upstream instance was running the same codebase, its own `RateLimitingFilter` rejected the header-less forwarded request with 400, which the proxy's `RestClient` surfaced as a 500. The fix was two-fold: `ProxyService` now copies all incoming headers onto the outgoing upstream request, and `RateLimitingFilter` is excluded from the upstream profile entirely, since rate limiting belongs at the edge, not on internal services.
 
 ### Configuration
 
@@ -183,6 +209,16 @@ ratelimiter.inmemory.window-size-seconds=60
 | `clientWithOldRequestsExpiredShouldBeAllowedAgain` | Expired timestamps are cleaned up; client can make new requests |
 | `clientWithMultipleRapidRequestsShouldRespectLimit` | 5 rapid requests allowed, 6th is blocked |
 
+`RateLimitingFilterTest` covers three behaviours using Mockito mocks for `HttpServletRequest`, `HttpServletResponse`, `FilterChain`, and `RateLimiter`:
+
+| Test | What it verifies |
+|---|---|
+| `missingClientIdShouldReturn400AndNotCallChain` | No `X-Client-Id` header → 400, `chain.doFilter()` never called |
+| `xClientIdPresentLimiterAllows` | Limiter returns `true` → `chain.doFilter()` is called |
+| `xClientIdPresentLimiterBlocks` | Limiter returns `false` → 429, `chain.doFilter()` never called |
+
+**Known test gap:** `ProxyServiceTest` stubs `RestClient` as a mock, so the lambda passed to `.headers(...)` is never actually executed during the test — the header-copying logic itself isn't verified, only that `.headers()` was called. Verifying the lambda content would require an `ArgumentCaptor<Consumer<HttpHeaders>>`. Deferred as a known limitation.
+
 ---
 
 ## Development Workflow
@@ -191,7 +227,7 @@ All work happens in feature branches and merges to `main` via pull request:
 
 - `feature/phase-0-setup` ✅
 - `feature/phase-1-reverse-proxy` ✅
-- `feature/phase-2-inmemory-ratelimiter` ⏳
+- `feature/phase-2-inmemory-ratelimiter` ✅
 - `feature/phase-3-redis-limiter`
 - `feature/phase-4-observability`
 - `feature/phase-5-hardening`
@@ -203,7 +239,7 @@ All work happens in feature branches and merges to `main` via pull request:
 ## Roadmap
 
 1. **Phase 1 – Reverse Proxy** ✅ Forward HTTP requests to an upstream service
-2. **Phase 2 – In-Memory Rate Limiter** ⏳ Sliding window algorithm implemented, filter wiring in progress
+2. **Phase 2 – In-Memory Rate Limiter** ✅ Sliding window algorithm + filter, per-client limiting on a single instance
 3. **Phase 3 – Redis Rate Limiter** – Distributed rate limiting with atomic Redis operations
 4. **Phase 4 – Observability** – Prometheus metrics and Grafana dashboards
 5. **Phase 5 – Hardening** – Exception handling, security, CI, and final documentation
@@ -216,4 +252,4 @@ All work happens in feature branches and merges to `main` via pull request:
 ./mvnw test
 ```
 
-All 9 tests should pass across `InMemoryRateLimiterTest` and `ProxyServiceTest`.
+All 12 tests should pass across `InMemoryRateLimiterTest`, `RateLimitingFilterTest`, and `ProxyServiceTest`.
