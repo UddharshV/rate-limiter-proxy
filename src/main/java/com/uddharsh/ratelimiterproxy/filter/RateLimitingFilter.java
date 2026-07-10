@@ -4,10 +4,12 @@ import com.uddharsh.ratelimiterproxy.ratelimiter.RateLimiter;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
+@Profile("!upstream")
 @Component
 public class RateLimitingFilter implements Filter {
 

@@ -5,9 +5,19 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="144cc3ba-2e0e-48e4-8429-fd815d7b3ecf" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/uddharsh/ratelimiterproxy/filter/RateLimitingFilter.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/test/java/com/uddharsh/ratelimiterproxy/filter/RateLimitingFilterTest.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/uddharsh/ratelimiterproxy/filter/RateLimitingFilter.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/uddharsh/ratelimiterproxy/filter/RateLimitingFilter.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/uddharsh/ratelimiterproxy/proxy/ProxyService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/uddharsh/ratelimiterproxy/proxy/ProxyService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/test/java/com/uddharsh/ratelimiterproxy/proxy/ProxyServiceTest.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/test/java/com/uddharsh/ratelimiterproxy/proxy/ProxyServiceTest.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/classes/com/uddharsh/ratelimiterproxy/filter/RateLimitingFilter.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/classes/com/uddharsh/ratelimiterproxy/filter/RateLimitingFilter.class" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/classes/com/uddharsh/ratelimiterproxy/proxy/ProxyService.class" beforeDir="false" afterPath="$PROJECT_DIR$/target/classes/com/uddharsh/ratelimiterproxy/proxy/ProxyService.class" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/surefire-reports/TEST-com.uddharsh.ratelimiterproxy.RateLimiterProxyApplicationTests.xml" beforeDir="false" afterPath="$PROJECT_DIR$/target/surefire-reports/TEST-com.uddharsh.ratelimiterproxy.RateLimiterProxyApplicationTests.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/surefire-reports/TEST-com.uddharsh.ratelimiterproxy.proxy.ProxyServiceTest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/target/surefire-reports/TEST-com.uddharsh.ratelimiterproxy.proxy.ProxyServiceTest.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/surefire-reports/TEST-com.uddharsh.ratelimiterproxy.ratelimiter.InMemoryRateLimiterTest.xml" beforeDir="false" afterPath="$PROJECT_DIR$/target/surefire-reports/TEST-com.uddharsh.ratelimiterproxy.ratelimiter.InMemoryRateLimiterTest.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/surefire-reports/com.uddharsh.ratelimiterproxy.RateLimiterProxyApplicationTests.txt" beforeDir="false" afterPath="$PROJECT_DIR$/target/surefire-reports/com.uddharsh.ratelimiterproxy.RateLimiterProxyApplicationTests.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/surefire-reports/com.uddharsh.ratelimiterproxy.proxy.ProxyServiceTest.txt" beforeDir="false" afterPath="$PROJECT_DIR$/target/surefire-reports/com.uddharsh.ratelimiterproxy.proxy.ProxyServiceTest.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/target/surefire-reports/com.uddharsh.ratelimiterproxy.ratelimiter.InMemoryRateLimiterTest.txt" beforeDir="false" afterPath="$PROJECT_DIR$/target/surefire-reports/com.uddharsh.ratelimiterproxy.ratelimiter.InMemoryRateLimiterTest.txt" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
