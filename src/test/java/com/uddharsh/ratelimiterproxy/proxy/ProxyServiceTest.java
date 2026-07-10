@@ -28,6 +28,7 @@ class ProxyServiceTest {
 
         when(restClient.method(HttpMethod.GET)).thenReturn(methodSpec);
         when(methodSpec.uri("/api/users")).thenReturn(methodSpec);
+        when(methodSpec.headers(any())).thenReturn(methodSpec);
         when(methodSpec.retrieve()).thenReturn(responseSpec);
         when(responseSpec.toEntity(String.class))
                 .thenReturn(ResponseEntity.ok("[{\"id\":\"1\",\"name\":\"Alice\"}]"));
@@ -62,6 +63,7 @@ class ProxyServiceTest {
 
         when(restClient.method(HttpMethod.POST)).thenReturn(methodSpec);
         when(methodSpec.uri("/api/users")).thenReturn(methodSpec);
+        when(methodSpec.headers(any())).thenReturn(methodSpec);
         when(methodSpec.retrieve()).thenReturn(responseSpec);
         when(responseSpec.toEntity(String.class))
                 .thenReturn(ResponseEntity.status(201).body("created"));
@@ -95,6 +97,7 @@ class ProxyServiceTest {
         // RestClient chain
         when(restClient.method(HttpMethod.GET)).thenReturn(methodSpec);
         when(methodSpec.uri("/api/users")).thenReturn(methodSpec);
+        when(methodSpec.headers(any())).thenReturn(methodSpec);
         when(methodSpec.retrieve()).thenReturn(responseSpec);
 
         // Upstream returns a 404
